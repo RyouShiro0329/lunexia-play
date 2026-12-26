@@ -1,0 +1,56 @@
+<!DOCTYPE html><html lang="zh-Hant-TW"><head><meta charset="utf-8"><title>露涅希亞 Lunexia</title>
+<meta name="claude:search" content="露涅希亞 Lunexia，用 Godot 製作、手機可玩的第三人稱動作冒險。在公告欄接委託、買補給、衡量負重後出門，主角了白是銀髮紅眼、右眼有魔眼的方塊像素角色，和貓耳同伴麥琪一起在北大陸針葉林討伐並剝取長出魔礦結晶的污染野豬與狼，攀上藤蔓岩壁，深入有火把、藍色水晶與瀑布的廢礦坑，擊敗晶背巨熊。八種武器各有三個職業與三次轉職，在技能樹裡挑四招加一顆核心技能。有跳躍、翻滾、格擋反擊、蓄力重擊與買賣，以及最多四人的多人連線。">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#16130f;color:#efe6cc;font:16px/1.5 'Noto Serif TC','Noto Serif CJK TC','Songti TC',serif;touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
+#canvas{position:fixed;left:0;top:0;width:100%;height:100%;display:block;outline:none;touch-action:none}
+#status{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:12px;text-align:center;padding:16px;background:#16130f}
+#status b{font-size:40px;font-weight:400;letter-spacing:.2em;margin-right:-.2em;color:#efe6cc}#status small{color:#d2b579;margin-bottom:18px}#bar{width:220px;height:2px;background:rgba(141,122,81,.35)}#bar i{display:block;height:100%;width:0;background:#d2b579}
+</style></head><body>
+<button id="share" tabindex="-1" aria-hidden="true" style="position:fixed;left:50%;top:50%;width:1px;height:1px;opacity:0;pointer-events:none;border:0"></button>
+<canvas id="canvas" tabindex="0" aria-label="遊戲畫面"></canvas>
+<div id="status"><b>露涅希亞</b><small>L U N E X I A</small><span id="msg">載入中</span><div id="bar"><i></i></div></div>
+<div id="lost" style="display:none;position:fixed;inset:0;place-content:center;justify-items:center;gap:18px;text-align:center;padding:16px;background:#16130f"><span>手機把遊戲的繪圖資源收回去了（通常是切換到別的 App 太久）。<br>進度已經存好，重新載入就能繼續。</span><button style="font:inherit;color:#efe6cc;background:rgba(15,14,12,.8);border:1px solid #8d7a51;border-radius:0;padding:12px 28px">重新載入</button></div>
+<script>
+// 背景太久被系統收回繪圖資源時，引擎無法自己恢復，請玩家重新載入
+{ const lost = document.getElementById('lost');
+  document.getElementById('canvas').addEventListener('webglcontextlost', (e) => { e.preventDefault(); e.stopImmediatePropagation(); lost.style.display = 'grid'; }, true);
+  lost.querySelector('button').addEventListener('click', () => location.reload()); }
+// 立即存檔：引擎自己的存檔要排隊幾秒才真正寫入，遊戲被系統關掉時會來不及，所以另外同步寫一份
+// SLOT 是紀錄的名稱，試玩頁和測試頁由 tools/build_web.sh 換成別的
+{ const SLOT = 'lunexia-hd';
+  window.LunSave = { slot: () => SLOT, put(s) { try { localStorage.setItem(SLOT, s); } catch (e) {} }, take() { try { return localStorage.getItem(SLOT) || ''; } catch (e) { return ''; } } }; }
+// 公開網站的自動更新。BUILD 由 tools/build_site.sh 寫入；0 代表放在 claude.ai，那邊由平台自己換新版，這段就不做事
+const BUILD = 2200;
+if (BUILD) fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((j) => {
+  const q = new URLSearchParams(location.search);
+  if (!j || !(j.code > BUILD) || q.get('v') === String(j.code)) return;      // 換過一次還是舊頁，代表伺服器還沒更新完，不要一直重新載入
+  q.set('v', j.code);
+  location.replace(location.pathname + '?' + q + location.hash);
+}).catch(() => {});
+// 引擎與資料包以 gzip 存放，下載後在瀏覽器裡解壓，流量約為原本的四分之一
+const rawFetch = window.fetch.bind(window);
+const PACKED = { 'index.wasm': ['index.wasm.bin', 'application/wasm'], 'index.pck': ['index.pck.bin', 'application/octet-stream'] };
+window.fetch = async (url, opts) => {
+  const name = String(url).split('/').pop().split('?')[0];
+  if (!PACKED[name]) return rawFetch(url, opts);
+  const r = await rawFetch(String(url).replace(name, PACKED[name][0] + (BUILD ? '?v=' + BUILD : '')), opts);
+  if (!r.ok) return r;
+  return new Response(r.body.pipeThrough(new DecompressionStream('gzip')), { status: 200, headers: { 'Content-Type': PACKED[name][1] } });
+};
+</script>
+<script src="gl.js?v=2200"></script>
+<script src="pace.js?v=2200"></script>
+<script src="sfx.js?v=2200"></script>
+<script src="audio.js?v=2200"></script>
+<script src="net.js?v=2200"></script>
+<script src="index.js?v=2200"></script>
+<script>
+const msg = document.getElementById('msg'), bar = document.querySelector('#bar i'), status = document.getElementById('status');
+const TOTAL = 79555526;
+const engine = new Engine({ executable: 'index', mainPack: 'index.pck', canvas: document.getElementById('canvas'), canvasResizePolicy: 2, focusCanvas: true, args: [], unloadAfterInit: true });
+engine.startGame({ onProgress: (cur) => { bar.style.width = Math.min(100, Math.round(cur / TOTAL * 100)) + '%'; } })
+  .then(() => { msg.textContent = '下載音效'; return window.LunSfxReady; })
+  .then(() => { status.remove(); })
+  .catch((e) => { msg.textContent = '載入失敗：' + (e && e.message ? e.message : e); console.error(e); });
+</script></body></html>
